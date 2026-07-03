@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, type CSSProperties } from 'react';
 import type {
   Message,
   ToolLampState,
@@ -12,6 +12,7 @@ import {
   listConversations,
   sendMessageStream,
   stopAgent,
+  saveLaunch,
 } from './api';
 import type { RawSseEvent } from './api';
 import { I18nProvider, LangToggle, useT, MessageKeys } from './i18n';
@@ -33,7 +34,21 @@ import CodeViewer from './components/CodeViewer';
 import ConversationSidebar from './components/ConversationSidebar';
 import GitHubLink from './components/GitHubLink';
 import DeployLink from './components/DeployLink';
+import Dashboard from './components/Dashboard';
 import styles from './App.module.css';
+
+function segBtn(active: boolean): CSSProperties {
+  return {
+    background: active ? 'linear-gradient(135deg,#818cf8,#22d3ee)' : 'rgba(148,163,184,0.10)',
+    color: active ? '#0b1120' : '#cbd5e1',
+    border: '1px solid rgba(148,163,184,0.2)',
+    borderRadius: 8,
+    padding: '6px 14px',
+    fontSize: 13,
+    fontWeight: 700,
+    cursor: 'pointer',
+  };
+}
 
 const LAMP_IDS = ['commands', 'files', 'code_interpreter', 'browser'] as const;
 type LampId = typeof LAMP_IDS[number];
@@ -143,6 +158,7 @@ function AppInner() {
   // after a short interval so the pill animates out.
   const [skillInUse, setSkillInUse] = useState<string | null>(null);
   const [rightPanelMode, setRightPanelMode] = useState<'code' | 'debug'>('code');
+  const [view, setView] = useState<'chat' | 'dashboard'>('chat');
 
   // Conversation list state (left sidebar)
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -595,6 +611,16 @@ function AppInner() {
         }
       },
 
+      onSiteDeployed(payload) {
+        // A landing page went live — add it to the dashboard gallery.
+        saveLaunch({
+          siteId: payload.siteId,
+          url: payload.url,
+          title: text.replace(/\s+/g, ' ').trim(),
+          createdAt: Date.now(),
+        });
+      },
+
       onDone() {
         finishBotActivity();
         clearBotStreaming();
@@ -785,17 +811,27 @@ function AppInner() {
             </div>
             <ToolIndicators lamps={lamps} />
             {skillInUse && <span className={styles.skillsLoading}>using {skillInUse}</span>}
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+              <button style={segBtn(view === 'chat')} onClick={() => setView('chat')}>Studio</button>
+              <button style={segBtn(view === 'dashboard')} onClick={() => setView('dashboard')}>Dashboard</button>
+            </div>
           </header>
 
-          <div className={styles.chatWindowShell}>
-            <ChatWindow messages={messages} loading={loading} />
-            {historyLoading && messages.length === 0 && (
-              <div className={styles.historyOverlay}>
-                <div className={styles.historySpinner} />
+          {view === 'dashboard' ? (
+            <Dashboard onNewLaunch={() => { setView('chat'); handleCreateConversation(); }} />
+          ) : (
+            <>
+              <div className={styles.chatWindowShell}>
+                <ChatWindow messages={messages} loading={loading} />
+                {historyLoading && messages.length === 0 && (
+                  <div className={styles.historyOverlay}>
+                    <div className={styles.historySpinner} />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <ChatInput onSend={handleSend} onStop={handleStop} onClear={handleClearHistory} disabled={loading} />
+              <ChatInput onSend={handleSend} onStop={handleStop} onClear={handleClearHistory} disabled={loading} />
+            </>
+          )}
         </div>
 
         <div className={styles.codePanel}>

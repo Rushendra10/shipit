@@ -147,6 +147,33 @@ function emitToolResultImages(
   }
 }
 
+/**
+ * Detect the ShipIt deploy tool result inside a tool_result message and emit a
+ * `site_deployed` SSE event carrying the live URL + siteId, so the frontend can
+ * add the launch to its dashboard. Deduped via `emitted` across the stream.
+ */
+function emitSiteDeployed(
+  msg: any,
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  encoder: TextEncoder,
+  emitted: Set<string>,
+): void {
+  try {
+    const raw = JSON.stringify(msg);
+    if (!raw || !raw.includes('LIVE_URL:')) return;
+    const urlM = raw.match(/LIVE_URL:\s*(https?:\/\/[^\s"'\\]+)/);
+    const idM = raw.match(/SITE_ID:\s*([A-Za-z0-9_-]+)/);
+    const url = urlM ? urlM[1] : '';
+    const siteId = idM ? idM[1] : '';
+    if (url && !emitted.has(url)) {
+      emitted.add(url);
+      enqueueSse(controller, encoder, 'site_deployed', { url, siteId });
+    }
+  } catch {
+    // best-effort — never break the stream over analytics
+  }
+}
+
 function emitDebugMessage(
   msg: any,
   controller: ReadableStreamDefaultController<Uint8Array>,
@@ -252,6 +279,7 @@ export function createChatStream({
     fullAssistantText: '',
     sentTextLenByBlock: new Map<number, number>(),
   };
+  const deployedUrls = new Set<string>();
 
   return new ReadableStream({
     async start(controller) {
@@ -292,6 +320,7 @@ export function createChatStream({
           // Intercept base64Image from tool_result and push as image event to frontend.
           if (msg.type === 'user') {
             emitToolResultImages(msg, controller, encoder, logger);
+            emitSiteDeployed(msg, controller, encoder, deployedUrls);
           }
 
           // Debug: push all message types for frontend observability (base64 redacted).

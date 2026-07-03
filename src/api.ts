@@ -41,15 +41,66 @@ export interface SkillLoadedPayload {
   status: 'loaded';
 }
 
+export interface SiteDeployedPayload {
+  url: string;
+  siteId: string;
+}
+
 export interface StreamCallbacks {
   onTextDelta: (delta: string) => void;
   onToolCalled: (toolName: string) => void;
   onImage: (payload: ImageSsePayload) => void;
   onSkillAvailable?: (skills: SkillInfo[]) => void;
   onSkillLoaded?: (payload: SkillLoadedPayload) => void;
+  onSiteDeployed?: (payload: SiteDeployedPayload) => void;
   onDone: () => void;
   onError: (err: Error) => void;
   onRawEvent?: (event: RawSseEvent) => void;
+}
+
+export interface LaunchRecord {
+  siteId: string;
+  url: string;
+  title: string;
+  createdAt: number;
+}
+
+const LAUNCHES_KEY = 'shipit_launches';
+
+/** Read the persisted launch gallery from localStorage. */
+export function getLaunches(): LaunchRecord[] {
+  try {
+    const raw = localStorage.getItem(LAUNCHES_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Prepend a launch to the gallery (dedup by url). */
+export function saveLaunch(rec: LaunchRecord): LaunchRecord[] {
+  const existing = getLaunches().filter(l => l.url !== rec.url);
+  const next = [rec, ...existing].slice(0, 60);
+  try { localStorage.setItem(LAUNCHES_KEY, JSON.stringify(next)); } catch { /* ignore quota */ }
+  return next;
+}
+
+/** Fetch live visit counts for the given siteIds via the /stats proxy. */
+export async function fetchVisitStats(ids: string[]): Promise<Record<string, number>> {
+  if (ids.length === 0) return {};
+  try {
+    const res = await fetch('/stats', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    if (!res.ok) return {};
+    const data = await res.json().catch(() => null) as { counts?: Record<string, number> } | null;
+    return data?.counts ?? {};
+  } catch {
+    return {};
+  }
 }
 
 /** Get conversation history for restoring the chat window after page refresh. */
@@ -217,6 +268,11 @@ function dispatchSseChunk(part: string, cb: StreamCallbacks, markDone: () => voi
         break;
       case 'skill_loaded':
         cb.onSkillLoaded?.({ name: parsed.name, status: 'loaded' });
+        break;
+      case 'site_deployed':
+        if (parsed.url) {
+          cb.onSiteDeployed?.({ url: parsed.url, siteId: parsed.siteId || '' });
+        }
         break;
       case 'done':
         markDone();

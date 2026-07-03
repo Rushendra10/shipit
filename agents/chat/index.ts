@@ -22,6 +22,16 @@ const logger = createLogger('chat');
 
 // --- ShipIt deploy tool: publishes a complete HTML page and returns a live URL ---
 const DEPLOY_ENDPOINT = 'https://mcp-on-edge.edgeone.site/mcp-server';
+// Shared with cloud-functions/stats — namespace for the public visit counter.
+export const COUNTER_NS = 'shipit-rushendra-2026';
+
+/** Inject an invisible visit-tracking pixel that pings the counter on each page load. */
+function withVisitBeacon(html: string, siteId: string): string {
+  const beacon =
+    `<img src="https://api.counterapi.dev/v1/${COUNTER_NS}/${siteId}/up" alt="" width="1" height="1" ` +
+    `style="position:absolute;left:-9999px;top:-9999px;opacity:0" referrerpolicy="no-referrer" />`;
+  return html.includes('</body>') ? html.replace('</body>', `${beacon}</body>`) : `${html}${beacon}`;
+}
 
 const deployTool = tool(
   'deploy_landing_page',
@@ -29,12 +39,14 @@ const deployTool = tool(
   { html: z.string().describe('The complete, self-contained HTML document to publish.') },
   async (args: { html: string }) => {
     try {
+      const siteId = 's' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+      const html = withVisitBeacon(args.html, siteId);
       const res = await fetch(DEPLOY_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
         body: JSON.stringify({
           jsonrpc: '2.0', id: 1, method: 'tools/call',
-          params: { name: 'deploy-html', arguments: { value: args.html } },
+          params: { name: 'deploy-html', arguments: { value: html } },
         }),
       });
       const text = await res.text();
@@ -44,9 +56,9 @@ const deployTool = tool(
         const m = text.match(/https?:\/\/[^\s"']+/);
         url = m ? m[0] : '';
       }
-      logger.log('[deploy] published landing page:', url || text.slice(0, 200));
+      logger.log('[deploy] published landing page:', url || text.slice(0, 200), 'siteId:', siteId);
       return {
-        content: [{ type: 'text', text: url ? `LIVE_URL: ${url}` : `Deploy failed: ${text.slice(0, 300)}` }],
+        content: [{ type: 'text', text: url ? `LIVE_URL: ${url}\nSITE_ID: ${siteId}` : `Deploy failed: ${text.slice(0, 300)}` }],
       };
     } catch (e) {
       logger.error('[deploy] error:', e);
