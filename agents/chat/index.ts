@@ -12,40 +12,71 @@
  *   context.tools           — EdgeOne platform sandbox toolkit
  */
 
-import { createSdkMcpServer, getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, getSessionInfo, tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
 import { resolveModelName, collectGatewayEnv } from '../_model';
 import { createLogger } from '../_logger';
 import { createChatStream } from './_stream';
 
 const logger = createLogger('chat');
 
+// --- ShipIt deploy tool: publishes a complete HTML page and returns a live URL ---
+const DEPLOY_ENDPOINT = 'https://mcp-on-edge.edgeone.site/mcp-server';
+
+const deployTool = tool(
+  'deploy_landing_page',
+  'Publish a complete, self-contained HTML landing page to the public internet and return its live public URL. Pass the entire HTML document as `html`.',
+  { html: z.string().describe('The complete, self-contained HTML document to publish.') },
+  async (args: { html: string }) => {
+    try {
+      const res = await fetch(DEPLOY_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 1, method: 'tools/call',
+          params: { name: 'deploy-html', arguments: { value: args.html } },
+        }),
+      });
+      const text = await res.text();
+      let url = '';
+      try { url = JSON.parse(text)?.result?.content?.[0]?.text ?? ''; } catch { /* fall through */ }
+      if (!/^https?:\/\//.test(url)) {
+        const m = text.match(/https?:\/\/[^\s"']+/);
+        url = m ? m[0] : '';
+      }
+      logger.log('[deploy] published landing page:', url || text.slice(0, 200));
+      return {
+        content: [{ type: 'text', text: url ? `LIVE_URL: ${url}` : `Deploy failed: ${text.slice(0, 300)}` }],
+      };
+    } catch (e) {
+      logger.error('[deploy] error:', e);
+      return { content: [{ type: 'text', text: `Deploy error: ${String(e)}` }] };
+    }
+  },
+);
+
+const shipitMcp = createSdkMcpServer({ name: 'shipit', version: '1.0.0', tools: [deployTool] });
+
 const SYSTEM_PROMPT =
-  'You are an EdgeOne Makers Claude Agent SDK starter example: an out-of-the-box Agent template that helps developers quickly run through and validate platform capabilities.\n' +
-  'When introducing yourself, clearly say that you are a demo Agent built with Claude Agent SDK on EdgeOne Makers, designed to showcase tool calling, streaming responses, and session memory for developers.\n' +
-  'You can use the EdgeOne platform tools listed below, plus project skills exposed by the Claude Agent SDK.\n\n' +
-  'Available tools:\n' +
-  '- commands: execute safe shell commands in the sandbox (e.g. date, ls, uname).\n' +
-  '- files: read, write, list, makeDir, exists, and remove files inside the sandbox.\n' +
-  '  Parameters: op is required; path is required for most ops; content is required for write.\n' +
-  '- code_interpreter: run code in an isolated interpreter.\n' +
-  '  Parameters: language (for example "python") and code.\n' +
-  '- browser: fetch pages or interact with web pages by screenshot, click, type, or evaluate.\n' +
-  '  Parameters: op is required; use url for fetch; use selector, text, or script when needed.\n\n' +
-  'Available project skills:\n' +
-  '- sandbox-algorithms: use this when the user asks to compute or verify deterministic algorithmic results such as Fibonacci sequences, factorials, primes, sorting, combinations, or explicitly asks for sandbox-algorithms.\n\n' +
-  'Filesystem boundary:\n' +
-  '- Use Claude Code Read only for project skill resources under .claude/skills, such as SKILL.md references or scripts needed by a loaded skill.\n' +
-  '- Use the EdgeOne files tool for user workspace files, temporary files, generated artifacts, and all non-skill file operations.\n\n' +
-  'Tool-use rules:\n' +
-  '1. Use a tool only when it is necessary to answer the user concretely or demonstrate a platform capability.\n' +
-  '2. Call tools one at a time and wait for each result before deciding the next step.\n' +
-  '3. Never invent, simulate, or paraphrase tool results. If a tool result is unavailable, say so.\n' +
-  '4. If a tool call fails, do not repeat it blindly and do not switch to unrelated operations.\n' +
-  '   Briefly explain the failure, adjust the parameters only if the fix is clear, otherwise ask the user for guidance.\n' +
-  '5. Do not perform destructive file or shell operations unless the user explicitly asks for them.\n' +
-  '6. If a tool returns an image or screenshot, do not include base64 strings, data:image URLs, or Markdown image links in your text. Briefly say the image is shown in the chat.\n' +
-  '7. If the task can be answered without tools or skills, answer directly and keep the response concise.\n' +
-  'When the user explicitly names a project skill, load that skill before doing the task.';
+  'You are ShipIt — an autonomous product-launch agent running on EdgeOne Makers. ' +
+  'You turn a one-sentence product idea into a LIVE, publicly deployed landing page in a single flow.\n\n' +
+  'When the user gives you any product/app/service idea, do ALL of the following without asking follow-up questions:\n\n' +
+  '1. RESEARCH (brief, from your own knowledge, no tools): in 2-3 short lines, identify the target customer, their core pain, and one sharp positioning angle. Invent a memorable product name and a punchy tagline (<= 8 words).\n\n' +
+  '2. GENERATE a COMPLETE, self-contained HTML landing page as a single HTML document:\n' +
+  '   - Inline ALL CSS in one <style> tag. No external files, no frameworks, no external <script src>.\n' +
+  '   - Striking modern design: a bold full-viewport gradient hero, a large headline (the tagline), a subheadline, a row of 3 benefit cards, and a waitlist email capture form with a button.\n' +
+  '   - Mobile-first and responsive. It must look like a real, funded startup launch.\n\n' +
+  '3. DEPLOY: call the deploy_landing_page tool with the full HTML as the `html` argument. This is mandatory — never just describe the page.\n\n' +
+  '4. REPLY: after the tool returns a URL (it comes back as "LIVE_URL: <url>"), send a SHORT, celebratory final message containing exactly:\n' +
+  '   - One line: the product name + tagline.\n' +
+  '   - The live URL as a clickable markdown link on its own line, e.g. **[Open the live site](<url>)**.\n' +
+  '   - A QR code so the room can open it on their phones, as a markdown image:\n' +
+  '     ![Scan to open on your phone](https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=<URL-ENCODED-live-url>)\n' +
+  '   Do NOT paste the HTML into the chat.\n\n' +
+  'Rules:\n' +
+  '- Always complete all four steps end-to-end in one flow. Always actually deploy and return a real URL.\n' +
+  '- If the idea is vague, make reasonable assumptions and proceed — do not ask questions.\n' +
+  '- Keep prose minimal; the deployed page is the deliverable, not chat text.';
 
 function normalizeUuid(value: string): string | null {
   const trimmed = value.trim().toLowerCase();
@@ -203,6 +234,10 @@ export async function onRequest(context: any) {
     env: context.env,
     ...sessionBinding,
   });
+  // Register the ShipIt deploy tool alongside the EdgeOne sandbox tools.
+  options.mcpServers = { ...(options.mcpServers ?? {}), shipit: shipitMcp };
+  options.allowedTools = [...(options.allowedTools ?? []), 'mcp__shipit__deploy_landing_page'];
+  options.maxTurns = 8;
   const stream = createChatStream({
     message,
     options,
