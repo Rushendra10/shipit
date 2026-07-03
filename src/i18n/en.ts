@@ -1,23 +1,23 @@
 const en = {
   // Header
-  "app.title": "Claude Agent Starter",
-  "app.subtitle": "Running on EdgeOne Makers with sandbox tools, session memory & observability",
+  "app.title": "ShipIt",
+  "app.subtitle": "Describe a product → a live landing page, deployed in 60 seconds. Built on EdgeOne Makers.",
 
   // Empty state
-  "empty.title": "Claude Agent Starter",
-  "empty.hint": "I'm a Claude assistant running on EdgeOne. I can call sandbox tools, persist session memory, and help you with debugging, file management, code execution, and web browsing.",
-  "empty.features": "Sandbox Tools · Store Memory · Observability",
+  "empty.title": "ShipIt",
+  "empty.hint": "Describe any product idea in one sentence. I'll research it, design a landing page, and deploy it to a real public URL — live, in under a minute.",
+  "empty.features": "Research · Generate · Deploy live",
 
   // Chat input
-  "chat.placeholder": "Type a message...  ⏎ Send · Shift+⏎ Newline",
-  "chat.hint": "Powered by Claude Agent SDK + EdgeOne Makers · Demo only",
+  "chat.placeholder": "Describe your product idea...  ⏎ Send · Shift+⏎ Newline",
+  "chat.hint": "ShipIt · Claude Agent SDK + EdgeOne Makers one-click deploy",
 
   // Preset questions
-  "preset.1": "Use terminal commands to check the current system time and OS version.",
-  "preset.2": "Create /tmp/fib.py, write Python code to calculate the first 10 Fibonacci numbers, execute it, and print the result.",
-  "preset.4": "Visit https://edgeone.ai and summarize the page content.",
-  "preset.screenshotEdgeOne": "Take a screenshot of edgeone.ai.",
-  "preset.skill.sandboxAlgorithms": "Calculate the first 20 Fibonacci numbers and provide the execution result.",
+  "preset.1": "A booking app for dog groomers.",
+  "preset.2": "An AI meal planner for busy college students.",
+  "preset.4": "A marketplace for renting camera gear locally.",
+  "preset.screenshotEdgeOne": "A habit tracker that donates to charity when you slip.",
+  "preset.skill.sandboxAlgorithms": "A tool that turns voice notes into shareable blog posts.",
 
   // Skill indicators
   "skill.sandboxAlgorithms": "Sandbox Algorithms",
